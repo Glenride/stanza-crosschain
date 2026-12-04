@@ -56,8 +56,12 @@ class SettleLicense implements ShouldQueue
             throw new Exception("Pre-signing verification failed: amountOut mismatch. Expected {$expectedAmountUnits}, got {$storedQuote['amountOut']}.");
         }
 
-        if (isset($storedQuote['recipient']) && strtolower($storedQuote['recipient']) !== strtolower($work->scholar_address)) {
-            throw new Exception("Pre-signing verification failed: destination mismatch. Expected {$work->scholar_address}, got {$storedQuote['recipient']}.");
+        // Destination is the scholar directly (legacy) or the LicenseSplitter
+        // contract when the 60/40 split is configured (Dec 4, 2026).
+        $splitterAddress = config('services.base.license_splitter_address', env('LICENSE_SPLITTER_ADDRESS'));
+        $expectedRecipient = !empty($splitterAddress) ? $splitterAddress : $work->scholar_address;
+        if (isset($storedQuote['recipient']) && strtolower($storedQuote['recipient']) !== strtolower($expectedRecipient)) {
+            throw new Exception("Pre-signing verification failed: destination mismatch. Expected {$expectedRecipient}, got {$storedQuote['recipient']}.");
         }
 
         // GATE 3: Verify work, tier, and buyer match
@@ -94,6 +98,24 @@ class SettleLicense implements ShouldQueue
         );
 
         $txHash = $settleResult['txHash'];
+
+        // 60/40 split: forward 60% to the scholar, 40% to the treasury.
+        // Runs only when the splitter is configured AND this license's quote
+        // actually paid the splitter (recipient check above). The split is
+        // replay-protected on-chain by proofHash.
+        if (!empty($splitterAddress) && !$isStub) {
+            $splitResult = $mpcService->splitOnBase(
+                $work->work_id,
+                $proofHash,
+                $expectedAmountUnits,
+                $splitterAddress
+            );
+            Log::info("License #{$this->license->id} split 60/40 on Base", [
+                'splitTxHash' => $splitResult['txHash'],
+                'scholar' => $work->scholar_address,
+                'amountUnits' => $expectedAmountUnits,
+            ]);
+        }
 
         // Mark settled
         $this->license->update([

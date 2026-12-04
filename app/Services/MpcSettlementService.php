@@ -172,6 +172,69 @@ class MpcSettlementService
     }
 
     /**
+     * Split a settled license payment 60% scholar / 40% treasury via the
+     * LicenseSplitter contract (Dec 4, 2026). Same NEAR MPC signing path as
+     * settleOnBase, through scripts/mpc-split.cjs. Replay-protected on-chain
+     * by proofHash; the scholar address is read from LicenseRegistry by the
+     * contract itself.
+     */
+    public function splitOnBase(
+        string $workId,
+        string $proofHash,
+        string $amountUnits,
+        string $splitterAddress
+    ): array {
+        $nearAccountId = config('services.near.account_id', env('NEAR_ACCOUNT_ID', 'stanza_glenride.near'));
+        $nearPrivateKey = config('services.near.private_key', env('NEAR_PRIVATE_KEY'));
+
+        if (empty($nearAccountId) || empty($nearPrivateKey)) {
+            throw new Exception('Live MPC split requires NEAR credentials.');
+        }
+
+        $scriptPath = base_path('scripts/mpc-split.cjs');
+        $nodeBinary = (string) (config('services.node.binary', env('NODE_BINARY')) ?: trim((string) shell_exec('which node')));
+        if ($nodeBinary === '') {
+            $nodeBinary = 'node';
+        }
+
+        $command = [
+            $nodeBinary,
+            $scriptPath,
+            $workId,
+            $proofHash,
+            $amountUnits,
+            $splitterAddress,
+            $this->baseRpcUrl,
+            $this->nearRpcUrl,
+            $nearAccountId,
+            $this->mpcContract,
+            $this->derivationPath,
+        ];
+
+        $process = new \Symfony\Component\Process\Process($command, base_path(), [
+            'NEAR_PRIVATE_KEY' => $nearPrivateKey,
+            'PATH' => getenv('PATH'),
+            'HOME' => getenv('HOME'),
+        ]);
+
+        $process->setTimeout(120);
+        $process->run();
+
+        if (!$process->isSuccessful()) {
+            $error = trim($process->getErrorOutput() ?: $process->getOutput());
+            Log::error('Live MPC split execution failed', ['error' => $error]);
+            throw new Exception("Live MPC split failed: {$error}");
+        }
+
+        $output = self::parseSettlementOutput($process->getOutput());
+        if (!$output || empty($output['txHash'])) {
+            throw new Exception("Live MPC split returned invalid output: " . $process->getOutput());
+        }
+
+        return $output;
+    }
+
+    /**
      * Parse the settle script's stdout. near-api-js prints transaction
      * receipts and signer logs to stdout before the script's JSON result,
      * so the JSON object is extracted from the END of the output instead

@@ -40,12 +40,19 @@ class RequestLicenseQuote implements ShouldQueue
         // Amount in micro-units (e.g., USDC 6 decimals)
         $amountUnits = (string) (int) ($this->license->price_usd * 1_000_000);
 
+        // 60/40 split (Dec 4, 2026): when the LicenseSplitter contract is
+        // configured, the full license price settles to the splitter and
+        // SettleLicense forwards 60% to the scholar / 40% to the treasury.
+        // 1Click appFees cap at 500 bps, so the split cannot ride the swap.
+        $splitterAddress = config('services.base.license_splitter_address', env('LICENSE_SPLITTER_ADDRESS'));
+        $recipient = !empty($splitterAddress) ? $splitterAddress : $work->scholar_address;
+
         $params = [
             'swapType' => 'EXACT_OUTPUT',
             'originAsset' => $this->license->deposit_asset ?? 'nep141:wrap.near',
             'destinationAsset' => 'nep141:base-0x833589fcd6edb6e08f4c7c32d4f71b54bda02913.omft.near', // USDC Base (verified against live /v0/tokens 2026-11-07)
             'amount' => $amountUnits,
-            'recipient' => $work->scholar_address,
+            'recipient' => $recipient,
             // Refunds go to the ORIGIN chain: the origin-chain address the
             // buyer supplied (NEAR account / Solana address), falling back
             // to the EVM buyer address for EVM origins and pre-restore rows.

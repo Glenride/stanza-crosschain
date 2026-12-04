@@ -47,6 +47,18 @@ return [
         'model' => env('AI_MODEL', 'gpt-4o-mini'),
     ],
 
+    'base' => [
+        'rpc_url' => env('BASE_RPC_URL', 'https://mainnet.base.org'),
+        'license_registry_address' => env('LICENSE_REGISTRY_ADDRESS'),
+        // 60% scholar / 40% treasury split (D'Vaughn ruling Dec 4, 2026).
+        // When LICENSE_SPLITTER_ADDRESS is set, 1Click quotes pay the splitter
+        // contract the full license price and SettleLicense calls split() after
+        // recording. Unset = legacy direct-to-scholar behavior.
+        'license_splitter_address' => env('LICENSE_SPLITTER_ADDRESS'),
+        'treasury_address' => env('TREASURY_ADDRESS', '0x0f166D7631350dE1F9c4190dEA4fAE9565B19231'),
+        'scholar_share_bps' => (int) env('SCHOLAR_SHARE_BPS', 6000),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),
