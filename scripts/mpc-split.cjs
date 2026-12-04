@@ -214,11 +214,11 @@ async function main() {
   const proofHash = filteredArgs[1];
   const amount = filteredArgs[2];
   const splitterAddress = filteredArgs[3] || process.env.LICENSE_SPLITTER_ADDRESS;
-  const baseRpcUrl = filteredArgs[5] || process.env.BASE_RPC_URL || 'https://mainnet.base.org';
-  const nearNodeUrl = filteredArgs[6] || process.env.NEAR_NODE_URL || 'https://rpc.mainnet.near.org';
-  const nearAccountId = filteredArgs[7] || process.env.NEAR_ACCOUNT_ID || 'stanza_glenride.near';
-  const nearMpcContract = filteredArgs[8] || process.env.NEAR_MPC_CONTRACT || 'v1.signer';
-  const derivationPath = filteredArgs[9] || 'ethereum-1';
+  const baseRpcUrl = filteredArgs[4] || process.env.BASE_RPC_URL || 'https://mainnet.base.org';
+  const nearNodeUrl = filteredArgs[5] || process.env.NEAR_NODE_URL || 'https://rpc.mainnet.near.org';
+  const nearAccountId = filteredArgs[6] || process.env.NEAR_ACCOUNT_ID || 'stanza_glenride.near';
+  const nearMpcContract = filteredArgs[7] || process.env.NEAR_MPC_CONTRACT || 'v1.signer';
+  const derivationPath = filteredArgs[8] || 'ethereum-1';
 
   if (!workId || !proofHash || !amount || !splitterAddress) {
     console.error('Usage: node scripts/mpc-split.cjs <workId> <proofHash> <amountUnits> [splitterAddress] [baseRpcUrl] [nearNodeUrl] [nearAccountId] [nearMpcContract] [derivationPath] [--dry-run]');
