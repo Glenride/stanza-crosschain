@@ -3,14 +3,24 @@
 /**
  * NEAR Chain Signatures MPC Split Script for Base
  * Dec 4 2026: 60% scholar / 40% treasury split via LicenseSplitter.sol
+ * Dec 6 2026 hardening: LicenseSplitter is now two-step. This script sends
+ * BOTH transactions in one invocation so the Laravel wiring
+ * (MpcSettlementService::splitOnBase) is unchanged:
+ *   tx1 authorizeSplit(proofHash, workId, amount) — snapshots the scholar from
+ *       LicenseRegistry and records the authorized amount for the proofHash
+ *       (skipped if authorizations(proofHash) already exists on-chain, so a
+ *       retry after a failed split does not revert AlreadyAuthorized)
+ *   tx2 split(workId, proofHash, amount) — pays the snapshot scholar 60%,
+ *       treasury 40%; contract enforces registry.settled(proofHash), the
+ *       authorized workId/amount, and one-time settlement.
  *
- * 1. Encodes split(workId, proofHash, amount) call for LicenseSplitter.sol on Base
- * 2. Queries Base RPC for relayer nonce, baseFee, and gas parameters
- * 3. Builds unsigned EIP-1559 transaction and computes keccak256 signing hash
- * 4. Calls NEAR Chain Signatures MPC contract `sign` (v1.signer on mainnet)
- * 5. Assembles signed EIP-1559 raw transaction using returned (r, s, recovery_id)
- * 6. Relays raw transaction to Base mainnet RPC
- * 7. Waits for receipt, verifies status 0x1, and outputs settlement JSON
+ * Per transaction:
+ * 1. Queries Base RPC for relayer nonce, baseFee, and gas parameters
+ * 2. Builds unsigned EIP-1559 transaction and computes keccak256 signing hash
+ * 3. Calls NEAR Chain Signatures MPC contract `sign` (v1.signer on mainnet)
+ * 4. Assembles signed EIP-1559 raw transaction using returned (r, s, recovery_id)
+ * 5. Relays raw transaction to Base mainnet RPC
+ * 6. Waits for receipt, verifies status 0x1 and the expected event
  */
 
 const fs = require('fs');
@@ -154,6 +164,24 @@ function encodeSplitCall(workId, proofHash, amount) {
   return '0x' + selector + cleanWorkId + cleanProof + cleanAmount;
 }
 
+// ABI encoder for authorizeSplit(bytes32 proofHash, bytes32 workId, uint256 amount)
+// Selector: 0x379785fa (keccak256("authorizeSplit(bytes32,bytes32,uint256)")[:4], verified via cast)
+function encodeAuthorizeCall(proofHash, workId, amount) {
+  const selector = '379785fa';
+  const cleanProof = proofHash.toLowerCase().replace('0x', '').padEnd(64, '0');
+  const cleanWorkId = workId.toLowerCase().replace('0x', '').padEnd(64, '0');
+  const cleanAmount = BigInt(amount).toString(16).padStart(64, '0');
+  return '0x' + selector + cleanProof + cleanWorkId + cleanAmount;
+}
+
+// ABI encoder for authorizations(bytes32 proofHash) view call
+// Selector: 0xe8d7d5eb (keccak256("authorizations(bytes32)")[:4], verified via cast)
+function encodeAuthorizationsCall(proofHash) {
+  const selector = 'e8d7d5eb';
+  const cleanProof = proofHash.toLowerCase().replace('0x', '').padEnd(64, '0');
+  return '0x' + selector + cleanProof;
+}
+
 // JSON-RPC helper for Base
 async function rpcCall(url, method, params = []) {
   const res = await fetch(url, {
@@ -205,6 +233,46 @@ function verifyLicenseSplitEvent(receipt, splitterAddress, workId, proofHash, am
   return false;
 }
 
+// Verify SplitAuthorized(bytes32 indexed proofHash, bytes32 indexed workId, address indexed scholar, uint256 amount)
+function verifySplitAuthorizedEvent(receipt, splitterAddress, proofHash, workId, amount) {
+  const eventSig = 'SplitAuthorized(bytes32,bytes32,address,uint256)';
+  const expectedTopic0 = '0x' + keccak256(Buffer.from(eventSig, 'utf8')).toString('hex').toLowerCase();
+  const expectedProofHash = '0x' + proofHash.toLowerCase().replace(/^0x/, '').padEnd(64, '0');
+  const expectedWorkId = '0x' + workId.toLowerCase().replace(/^0x/, '').padEnd(64, '0');
+  const targetAddress = splitterAddress.toLowerCase();
+
+  const logs = Array.isArray(receipt.logs) ? receipt.logs : [];
+  for (const log of logs) {
+    if (!log || typeof log.address !== 'string' || log.address.toLowerCase() !== targetAddress) continue;
+    const topics = Array.isArray(log.topics) ? log.topics.map(t => String(t).toLowerCase()) : [];
+    if (topics.length < 4) continue;
+    if (topics[0] !== expectedTopic0 || topics[1] !== expectedProofHash || topics[2] !== expectedWorkId) continue;
+    if (typeof log.data === 'string' && log.data.startsWith('0x') && log.data.length >= 2 + 64) {
+      const authorizedAmount = BigInt('0x' + log.data.slice(2, 2 + 64));
+      if (authorizedAmount !== BigInt(amount)) continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+// True if authorizations(proofHash).exists is already set on-chain, so a
+// retry does not send a second authorizeSplit that would revert.
+async function isAuthorizedOnChain(baseRpcUrl, splitterAddress, proofHash) {
+  try {
+    const result = await rpcCall(baseRpcUrl, 'eth_call', [
+      { to: splitterAddress, data: encodeAuthorizationsCall(proofHash) },
+      'latest'
+    ]);
+    if (typeof result !== 'string' || result.length < 2 + 64 * 4) return false;
+    // returns (address scholar, bytes32 workId, uint256 amount, bool exists)
+    const existsWord = result.slice(2 + 64 * 3, 2 + 64 * 4);
+    return BigInt('0x' + existsWord) !== 0n;
+  } catch (_) {
+    return false;
+  }
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const dryRun = args.includes('--dry-run');
@@ -229,12 +297,14 @@ async function main() {
   const relayerAddress = '0x4D538abf011e0885a6f87667Db466837B10b49f9';
   const chainId = 8453; // Base mainnet
 
-  // 1. Encode contract call
-  const callData = encodeSplitCall(workId, proofHash, amount);
+  // 1. Encode both contract calls (two-step flow, Dec 6 2026 hardening):
+  //    authorizeSplit snapshots scholar + authorized amount, split pays out.
+  const authorizeCallData = encodeAuthorizeCall(proofHash, workId, amount);
+  const splitCallData = encodeSplitCall(workId, proofHash, amount);
 
-  // 2. Query Base RPC for nonce and gas pricing
+  // 2. Query Base RPC for starting nonce and gas pricing
   const nonceHex = await rpcCall(baseRpcUrl, 'eth_getTransactionCount', [relayerAddress, 'pending']);
-  const nonce = BigInt(nonceHex);
+  let nonce = BigInt(nonceHex);
 
   let priorityFee = 1000000n; // default 0.001 Gwei
   try {
@@ -246,38 +316,8 @@ async function main() {
   const baseFee = BigInt(latestBlock.baseFeePerGas || '0x3b9aca00');
   const maxFeePerGas = baseFee * 2n + priorityFee;
 
-  let gasLimit = 200000n;
-  try {
-    const estHex = await rpcCall(baseRpcUrl, 'eth_estimateGas', [{
-      from: relayerAddress,
-      to: splitterAddress,
-      data: callData
-    }]);
-    if (estHex) {
-      gasLimit = BigInt(Math.ceil(Number(BigInt(estHex)) * 1.25));
-    }
-  } catch (_) {
-    // If estimate reverts (e.g. pre-check simulation), use standard gas limit
-    gasLimit = 200000n;
-  }
-
-  // 3. Build unsigned EIP-1559 transaction fields:
-  // [chain_id, nonce, max_priority_fee, max_fee, gas_limit, to, value, data, access_list]
-  const txFields = [
-    chainId,
-    nonce,
-    priorityFee,
-    maxFeePerGas,
-    gasLimit,
-    splitterAddress,
-    0,
-    callData,
-    []
-  ];
-
-  const unsignedRlp = rlpEncode(txFields);
-  const signingPayload = Buffer.concat([Buffer.from([0x02]), unsignedRlp]);
-  const signingHash = keccak256(signingPayload); // 32-byte Buffer
+  // A retry after a landed authorize (but failed split) must not re-authorize.
+  const alreadyAuthorized = await isAuthorizedOnChain(baseRpcUrl, splitterAddress, proofHash);
 
   if (dryRun) {
     console.log(JSON.stringify({
@@ -287,9 +327,9 @@ async function main() {
       nonce: Number(nonce),
       priorityFee: priorityFee.toString(),
       maxFeePerGas: maxFeePerGas.toString(),
-      gasLimit: gasLimit.toString(),
-      signingHash: '0x' + signingHash.toString('hex'),
-      callData
+      alreadyAuthorized,
+      authorizeCallData,
+      splitCallData
     }, null, 2));
     return;
   }
@@ -323,99 +363,152 @@ async function main() {
 
   const account = await near.account(nearAccountId);
 
-  // Call sign on v1.signer
-  // Gas: 300 TGas (300000000000000)
-  // Deposit: 1 yoctoNEAR (SIGN_DEPOSIT_YOCTONEAR, v1.signer v3.17.0)
-  const callResult = await account.functionCall({
-    contractId: nearMpcContract,
-    methodName: 'sign',
-    args: {
-      request: {
-        payload: Array.from(signingHash),
-        path: derivationPath,
-        key_version: 0,
-      }
-    },
-    gas: '300000000000000',
-    attachedDeposit: '1',
-  });
-
-  const sigResult = nearAPI.providers.getTransactionLastResult(callResult);
-  if (!sigResult) {
-    throw new Error('NEAR MPC sign call did not return a signature result');
-  }
-
-  const bigR = sigResult.big_r?.affine_point || sigResult.big_r;
-  const sScalar = sigResult.s?.scalar || sigResult.s;
-  const recoveryId = sigResult.recovery_id ?? sigResult.v ?? 0;
-
-  if (!bigR || !sScalar) {
-    throw new Error('Malformed signature response from NEAR MPC: ' + JSON.stringify(sigResult));
-  }
-
-  // Extract r from big_r (strip compressed prefix byte 02 or 03 if 66 hex chars)
-  let cleanR = bigR.replace(/^0x/, '');
-  if (cleanR.length === 66) {
-    cleanR = cleanR.slice(2);
-  }
-  const rBuf = Buffer.from(cleanR.padStart(64, '0'), 'hex');
-
-  let cleanS = sScalar.replace(/^0x/, '');
-  const sBuf = Buffer.from(cleanS.padStart(64, '0'), 'hex');
-
-  // 5. Assemble raw signed EIP-1559 transaction:
-  // [chain_id, nonce, max_priority_fee, max_fee, gas_limit, to, value, data, access_list, y_parity, r, s]
-  const signedTxFields = [
-    chainId,
-    nonce,
-    priorityFee,
-    maxFeePerGas,
-    gasLimit,
-    splitterAddress,
-    0,
-    callData,
-    [],
-    recoveryId,
-    rBuf,
-    sBuf
-  ];
-
-  const signedRlp = rlpEncode(signedTxFields);
-  const rawTx = '0x02' + signedRlp.toString('hex');
-
-  // 6. Relay raw signed transaction to Base RPC
-  const txHash = await rpcCall(baseRpcUrl, 'eth_sendRawTransaction', [rawTx]);
-
-  // 7. Poll for transaction receipt (up to 45 seconds)
-  let receipt = null;
-  const startTime = Date.now();
-  while (Date.now() - startTime < 45000) {
+  // Build, MPC-sign, relay, and confirm one EIP-1559 transaction to the splitter.
+  async function sendMpcTransaction(callData, txNonce) {
+    let gasLimit = 200000n;
     try {
-      receipt = await rpcCall(baseRpcUrl, 'eth_getTransactionReceipt', [txHash]);
-      if (receipt && receipt.blockNumber) break;
-    } catch (_) {}
-    await new Promise(res => setTimeout(res, 1500));
+      const estHex = await rpcCall(baseRpcUrl, 'eth_estimateGas', [{
+        from: relayerAddress,
+        to: splitterAddress,
+        data: callData
+      }]);
+      if (estHex) {
+        gasLimit = BigInt(Math.ceil(Number(BigInt(estHex)) * 1.25));
+      }
+    } catch (_) {
+      // If estimate reverts (e.g. pre-check simulation), use standard gas limit
+      gasLimit = 200000n;
+    }
+
+    // Unsigned EIP-1559 fields:
+    // [chain_id, nonce, max_priority_fee, max_fee, gas_limit, to, value, data, access_list]
+    const txFields = [
+      chainId,
+      txNonce,
+      priorityFee,
+      maxFeePerGas,
+      gasLimit,
+      splitterAddress,
+      0,
+      callData,
+      []
+    ];
+
+    const unsignedRlp = rlpEncode(txFields);
+    const signingPayload = Buffer.concat([Buffer.from([0x02]), unsignedRlp]);
+    const signingHash = keccak256(signingPayload); // 32-byte Buffer
+
+    // Call sign on v1.signer
+    // Gas: 300 TGas (300000000000000)
+    // Deposit: 1 yoctoNEAR (SIGN_DEPOSIT_YOCTONEAR, v1.signer v3.17.0)
+    const callResult = await account.functionCall({
+      contractId: nearMpcContract,
+      methodName: 'sign',
+      args: {
+        request: {
+          payload: Array.from(signingHash),
+          path: derivationPath,
+          key_version: 0,
+        }
+      },
+      gas: '300000000000000',
+      attachedDeposit: '1',
+    });
+
+    const sigResult = nearAPI.providers.getTransactionLastResult(callResult);
+    if (!sigResult) {
+      throw new Error('NEAR MPC sign call did not return a signature result');
+    }
+
+    const bigR = sigResult.big_r?.affine_point || sigResult.big_r;
+    const sScalar = sigResult.s?.scalar || sigResult.s;
+    const recoveryId = sigResult.recovery_id ?? sigResult.v ?? 0;
+
+    if (!bigR || !sScalar) {
+      throw new Error('Malformed signature response from NEAR MPC: ' + JSON.stringify(sigResult));
+    }
+
+    // Extract r from big_r (strip compressed prefix byte 02 or 03 if 66 hex chars)
+    let cleanR = bigR.replace(/^0x/, '');
+    if (cleanR.length === 66) {
+      cleanR = cleanR.slice(2);
+    }
+    const rBuf = Buffer.from(cleanR.padStart(64, '0'), 'hex');
+
+    let cleanS = sScalar.replace(/^0x/, '');
+    const sBuf = Buffer.from(cleanS.padStart(64, '0'), 'hex');
+
+    // Assemble raw signed EIP-1559 transaction:
+    // [chain_id, nonce, max_priority_fee, max_fee, gas_limit, to, value, data, access_list, y_parity, r, s]
+    const signedTxFields = [
+      chainId,
+      txNonce,
+      priorityFee,
+      maxFeePerGas,
+      gasLimit,
+      splitterAddress,
+      0,
+      callData,
+      [],
+      recoveryId,
+      rBuf,
+      sBuf
+    ];
+
+    const signedRlp = rlpEncode(signedTxFields);
+    const rawTx = '0x02' + signedRlp.toString('hex');
+
+    // Relay raw signed transaction to Base RPC
+    const txHash = await rpcCall(baseRpcUrl, 'eth_sendRawTransaction', [rawTx]);
+
+    // Poll for transaction receipt (up to 45 seconds)
+    let receipt = null;
+    const startTime = Date.now();
+    while (Date.now() - startTime < 45000) {
+      try {
+        receipt = await rpcCall(baseRpcUrl, 'eth_getTransactionReceipt', [txHash]);
+        if (receipt && receipt.blockNumber) break;
+      } catch (_) {}
+      await new Promise(res => setTimeout(res, 1500));
+    }
+
+    if (!receipt) {
+      throw new Error(`Timed out waiting for Base transaction receipt. Tx: ${txHash}`);
+    }
+
+    if (receipt.status !== '0x1') {
+      throw new Error(`Base transaction execution reverted (status: ${receipt.status}). Tx: ${txHash}`);
+    }
+
+    return { txHash, receipt };
   }
 
-  if (!receipt) {
-    throw new Error(`Timed out waiting for Base transaction receipt. Tx: ${txHash}`);
+  // Step 1: authorizeSplit (snapshot scholar + authorized amount), unless a
+  // previous run already landed it.
+  let authorizeTxHash = null;
+  if (!alreadyAuthorized) {
+    const auth = await sendMpcTransaction(authorizeCallData, nonce);
+    authorizeTxHash = auth.txHash;
+    const authVerified = verifySplitAuthorizedEvent(auth.receipt, splitterAddress, proofHash, workId, amount);
+    if (!authVerified) {
+      throw new Error(`SplitAuthorized event missing or mismatched in receipt logs for tx: ${auth.txHash}`);
+    }
+    nonce += 1n;
   }
 
-  if (receipt.status !== '0x1') {
-    throw new Error(`Base transaction execution reverted (status: ${receipt.status}). Tx: ${txHash}`);
-  }
-
-  // 8. Verify LicenseSplit(workId, proofHash, scholar, scholarAmount, treasuryAmount) event in receipt logs
-  const eventVerified = verifyLicenseSplitEvent(receipt, splitterAddress, workId, proofHash, amount);
+  // Step 2: split (60% snapshot scholar / 40% treasury)
+  const split = await sendMpcTransaction(splitCallData, nonce);
+  const eventVerified = verifyLicenseSplitEvent(split.receipt, splitterAddress, workId, proofHash, amount);
   if (!eventVerified) {
-    throw new Error(`LicenseSplit event missing or mismatched in receipt logs for tx: ${txHash}`);
+    throw new Error(`LicenseSplit event missing or mismatched in receipt logs for tx: ${split.txHash}`);
   }
 
-  const blockNumber = parseInt(receipt.blockNumber, 16);
+  const blockNumber = parseInt(split.receipt.blockNumber, 16);
 
   console.log(JSON.stringify({
     status: 'split',
-    txHash,
+    txHash: split.txHash,
+    authorizeTxHash,
     blockNumber,
     relayedViaMpc: true,
     isStub: false

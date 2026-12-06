@@ -175,8 +175,11 @@ class MpcSettlementService
      * Split a settled license payment 60% scholar / 40% treasury via the
      * LicenseSplitter contract (Dec 4, 2026). Same NEAR MPC signing path as
      * settleOnBase, through scripts/mpc-split.cjs. Replay-protected on-chain
-     * by proofHash; the scholar address is read from LicenseRegistry by the
-     * contract itself.
+     * by proofHash. Since the Dec 6, 2026 hardening the script sends two
+     * transactions: authorizeSplit (snapshots the scholar from LicenseRegistry
+     * + the authorized amount in the splitter) then split (pays the snapshot
+     * scholar; the contract enforces registry.settled(proofHash), the
+     * authorized workId/amount, and one-time settlement).
      */
     public function splitOnBase(
         string $workId,

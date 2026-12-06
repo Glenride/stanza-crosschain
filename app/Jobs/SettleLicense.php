@@ -102,7 +102,10 @@ class SettleLicense implements ShouldQueue
         // 60/40 split: forward 60% to the scholar, 40% to the treasury.
         // Runs only when the splitter is configured AND this license's quote
         // actually paid the splitter (recipient check above). The split is
-        // replay-protected on-chain by proofHash.
+        // replay-protected on-chain by proofHash. Since the Dec 6, 2026
+        // hardening, mpc-split.cjs sends two transactions in one call:
+        // authorizeSplit (snapshots the scholar + authorized amount in the
+        // splitter) then split (pays the snapshot scholar). No change here.
         if (!empty($splitterAddress) && !$isStub) {
             $splitResult = $mpcService->splitOnBase(
                 $work->work_id,
