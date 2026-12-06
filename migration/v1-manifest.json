@@ -1,0 +1,135 @@
+{
+  "audit_date": "2026-12-06",
+  "registry": "0x3407bBf34488AC73B85B7f32463b1913Fcf9eA00",
+  "chain": "Base mainnet (8453)",
+  "proxy": {
+    "is_proxy": false,
+    "eip1967_implementation_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "eip1967_admin_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "beacon_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "verdict": "Ordinary immutable contract. No upgrade mechanism. Code cannot be replaced at this address."
+  },
+  "bytecode": {
+    "match": true,
+    "solc": "0.8.24",
+    "runtime_bytes_no_metadata": 3409,
+    "differing_bytes": 40,
+    "note": "Identical to local src/LicenseRegistry.sol compiled with foundry.toml (solc 0.8.24, optimizer off) except the immutable relayer address embedded at byte offsets 501-520 and 1281-1300 (compiled placeholders are zero). Metadata hash suffix ignored.",
+    "relayer_embedded": "0x4D538abf011e0885a6f87667Db466837B10b49f9",
+    "basescan_verified_source": false,
+    "basescan_note": "Basescan shows raw bytecode only; source is NOT verified/published there (checked 2026-12-06)."
+  },
+  "deployment": {
+    "block": 54527987,
+    "timestamp_utc": "2026-11-07T23:59:33Z",
+    "tx": "0xf2769b808992a69969a5909e1b5359cfc375a6400092e546845b2639695d4065",
+    "creator": "0xc09aE916FEbb1D51De1a6eb5f4353aE48c348f84"
+  },
+  "audit_range": {
+    "from_block": 54527987,
+    "to_block": 66882451,
+    "total_logs": 11
+  },
+  "works": [
+    {
+      "workId": "0x2c0a4bfc89a1c985fb87c1bc7bcc6dafc49780b07fa1372e7b704478d8134e7f",
+      "metadataUri": "https://github.com/deevee3/stanza-crosschain/blob/main/docs/manuscripts/qf-replication.md",
+      "registrations": [
+        {
+          "block": 56560780,
+          "timestamp_utc": "2026-11-12T16:55:31Z",
+          "tx": "0x783e48b56ddfdc271b3933683639bc4a973cbc5017d2d7bdf5788b672b27a9aa",
+          "scholar": "0x2c432c901d5844431b027dd652fbfd3cc3dd6094"
+        }
+      ],
+      "current_scholar": "0x2c432c901d5844431b027dd652fbfd3cc3dd6094",
+      "license_count": 4,
+      "db_work_id": 4,
+      "db_scholar_match": true
+    },
+    {
+      "workId": "0x73607af41c7c489852748537eaebcb76c7fa2ca10288b0e0615e684e2e909675",
+      "metadataUri": "https://github.com/deevee3/stanza-crosschain/blob/main/docs/manuscripts/stanza-license-design.md",
+      "registrations": [
+        {
+          "block": 56561967,
+          "timestamp_utc": "2026-11-12T16:59:29Z",
+          "tx": "0xa2c1b99a3478f742213c742491262fe98b8eb6df508e5455a6a3101c639960a3",
+          "scholar": "0x2c432c901d5844431b027dd652fbfd3cc3dd6094"
+        }
+      ],
+      "current_scholar": "0x2c432c901d5844431b027dd652fbfd3cc3dd6094",
+      "license_count": 0,
+      "db_work_id": 5,
+      "db_scholar_match": true
+    },
+    {
+      "workId": "0x48f3ec333a8959d980a6779069d169574c627e17b74f2c53266dd28164a63a58",
+      "metadataUri": "https://github.com/deevee3/stanza-crosschain/blob/main/docs/manuscripts/harness-replication.md",
+      "registrations": [
+        {
+          "block": 56562192,
+          "timestamp_utc": "2026-11-12T17:00:14Z",
+          "tx": "0xb2f8f42403bb714541a36a119897d99603366afa0a29d96555ba97ad426a8c79",
+          "scholar": "0x2c432c901d5844431b027dd652fbfd3cc3dd6094"
+        }
+      ],
+      "current_scholar": "0x2c432c901d5844431b027dd652fbfd3cc3dd6094",
+      "license_count": 0,
+      "db_work_id": 6,
+      "db_scholar_match": true
+    }
+  ],
+  "licenses": [
+    {
+      "block": 56562938,
+      "timestamp_utc": "2026-11-12T17:02:43Z",
+      "tx": "0x4c63981c75e071a0bc9c0bc0765dbd750fb28ea37c08f4df775299acc6d33f22",
+      "workId": "0x2c0a4bfc89a1c985fb87c1bc7bcc6dafc49780b07fa1372e7b704478d8134e7f",
+      "buyer": "0xdfce30f4cc528ab9d4a6263e550747a2f529748f",
+      "tier": "read",
+      "proofHash": "0x26d0ecedeccdeccba63c23c429e288815b846f1280cb682ead7d576f0ebf9b05",
+      "scholar": "0x2c432c901d5844431b027dd652fbfd3cc3dd6094",
+      "db_match": null
+    },
+    {
+      "block": 56574514,
+      "timestamp_utc": "2026-11-12T17:41:18Z",
+      "tx": "0x03b3d7a05f0108ed373479336a9e69ac869461f195e869c82070e7abf5a231ad",
+      "workId": "0x2c0a4bfc89a1c985fb87c1bc7bcc6dafc49780b07fa1372e7b704478d8134e7f",
+      "buyer": "0xdfce30f4cc528ab9d4a6263e550747a2f529748f",
+      "tier": "read",
+      "proofHash": "0xba847af223856fb36b54ca5300d9d499cbc64797db4f07139b5ec9887e4126fd",
+      "scholar": "0x2c432c901d5844431b027dd652fbfd3cc3dd6094",
+      "db_match": null
+    },
+    {
+      "block": 56577017,
+      "timestamp_utc": "2026-11-12T17:49:39Z",
+      "tx": "0x1b07065529bc1fac2c8750388530040d403d283da1b96bb3992eeecd34ad60bf",
+      "workId": "0x2c0a4bfc89a1c985fb87c1bc7bcc6dafc49780b07fa1372e7b704478d8134e7f",
+      "buyer": "0xdfce30f4cc528ab9d4a6263e550747a2f529748f",
+      "tier": "read",
+      "proofHash": "0x8bd401809e5ac4c9ae66c0fb03e58ac93ac53021b13eb790699ce0a25132f01e",
+      "scholar": "0x2c432c901d5844431b027dd652fbfd3cc3dd6094",
+      "db_match": null
+    },
+    {
+      "block": 57469801,
+      "timestamp_utc": "2026-11-14T19:25:35Z",
+      "tx": "0x22ee7e0b483b00553fd39a8cd78d6ecddf2f09c027059fad8cf8ff622c2f0ec8",
+      "workId": "0x2c0a4bfc89a1c985fb87c1bc7bcc6dafc49780b07fa1372e7b704478d8134e7f",
+      "buyer": "0x75b251b20a30d036f3bd6b3c03ea03e9da2b3050",
+      "tier": "read",
+      "proofHash": "0x883fae525a2628738bf7bca0f684447bf0b6aa9e2eeec0dd86435ac405f635f2",
+      "scholar": "0x2c432c901d5844431b027dd652fbfd3cc3dd6094",
+      "db_match": "licenses.id=18 (settled)"
+    }
+  ],
+  "anomalies": [
+    "No workId overwrites: each of the 3 works registered exactly once; current works() state matches the sole registration for every work.",
+    "No unknown scholars: every registration and license names scholar 0x2c432c901d5844431b027dd652fbfd3cc3dd6094, matching the Laravel works table.",
+    "Reconciliation note (not an on-chain anomaly): 4 LicenseRecorded events on-chain vs 1 settled license in the Laravel DB. The first 3 on-chain licenses (2026-11-12, buyer 0xdfce30f4cc528ab9d4a6263e550747a2f529748f) have no settled DB counterpart; DB licenses 1-17 are failed/quoted with empty proof_hash. The 4th on-chain license matches DB license 18 exactly (proofHash 0x883fae52...).",
+    "registerWork remains permissionless in the deployed code (bytecode matches the local draft source), so the current state is trustworthy only as of this audit; future overwrites are possible until v2 is canonical."
+  ]
+}
